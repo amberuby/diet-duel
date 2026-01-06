@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>卡路里对决 - 云端血条版</title>
+    <link href="https://unpkg.com/nes.css@2.3.0/css/nes.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        :root { --p1-color: #72a4d4; --p2-color: #f4a7b9; --bg-color: #fff9f0; }
+        body { background-color: var(--bg-color); font-family: 'ZCOOL KuaiLe', cursive; padding: 10px; color: #333; }
+        .main-app { max-width: 900px; margin: 0 auto; background: white; border: 4px solid #000; padding: 15px; border-radius: 10px; }
+        .battle-header { display: flex; flex-direction: column; align-items: center; margin-bottom: 25px; background: #fff; padding: 15px; border-bottom: 4px dashed #eee; }
+        .hp-duel-row { display: flex; width: 100%; align-items: center; gap: 10px; }
+        .player-info { text-align: center; width: 60px; }
+        .hp-container { flex-grow: 1; position: relative; }
+        .hp-label { position: absolute; top: -18px; font-size: 0.6rem; font-weight: bold; }
+        .battle-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        @media (max-width: 650px) { .battle-grid { grid-template-columns: 1fr; } }
+        .panel { border: 4px solid #000; padding: 10px; border-radius: 8px; background: #fff; }
+        .live-list { margin-top: 10px; font-size: 0.75rem; max-height: 200px; overflow-y: auto; }
+        .record-item { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid #eee; }
+        .actions span { cursor: pointer; color: #209cee; margin-left: 5px; font-size: 0.6rem; text-decoration: underline; }
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+
+<div class="main-app">
+    <div class="battle-header">
+        <div class="hp-duel-row">
+            <div class="player-info">🐶<br><span id="win-p1" class="nes-text is-primary">0</span></div>
+            <div class="hp-container">
+                <span class="hp-label">比格大王 HP</span>
+                <progress class="nes-progress is-success" id="hp-p1" value="100" max="100"></progress>
+            </div>
+            <div style="font-weight:bold; color:red">VS</div>
+            <div class="hp-container">
+                <span class="hp-label">黄女士 HP</span>
+                <progress class="nes-progress is-error" id="hp-p2" value="100" max="100"></progress>
+            </div>
+            <div class="player-info">🐱<br><span id="win-p2" class="nes-text is-error">0</span></div>
+        </div>
+        <p style="font-size:0.6rem; margin-top:10px;">胜场在历史记录修改后会自动更新</p>
+    </div>
+
+    <div id="page-today">
+        <p style="text-align:center; font-weight:bold;">📅 今日: <span id="today-str"></span></p>
+        <div class="battle-grid">
+            <div class="panel" style="border-color:var(--p1-color)">
+                <p class="nes-text is-primary">比格大王</p>
+                <input type="text" id="p1-food" class="nes-input is-small" placeholder="食物">
+                <input type="number" id="p1-cal" class="nes-input is-small" placeholder="kcal">
+                <button class="nes-btn is-primary is-small" style="width:100%" onclick="send('p1')">打卡</button>
+                <div class="live-list" id="p1-list"></div>
+            </div>
+            <div class="panel" style="border-color:var(--p2-color)">
+                <p class="nes-text is-error">黄女士</p>
+                <input type="text" id="p2-food" class="nes-input is-small" placeholder="食物">
+                <input type="number" id="p2-cal" class="nes-input is-small" placeholder="kcal">
+                <button class="nes-btn is-error is-small" style="width:100%" onclick="send('p2')">打卡</button>
+                <div class="live-list" id="p2-list"></div>
+            </div>
+        </div>
+        <div style="text-align:center; margin-top:20px;">
+            <button class="nes-btn is-warning is-small" onclick="toggle('history')">查看/修改历史</button>
+        </div>
+    </div>
+
+    <div id="page-history" class="hidden">
+        <button class="nes-btn is-small" onclick="toggle('today')">返回</button>
+        <div id="hist-list" style="margin-top:15px;"></div>
+    </div>
+</div>
+
+<script>
+    const S_URL = 'https://dfijrzdfbkcvylreftex.supabase.co';
+    const S_KEY = 'sb_publishable_mvDKcDKR1LYaLdiPZ9TbPw_SP66lh2Z'; 
+    const _s = supabase.createClient(S_URL, S_KEY);
+
+    let logs = [];
+    const today = new Date().toLocaleDateString();
+
+    async function load() {
+        const { data } = await _s.from('diet_logs').select('*');
+        logs = data || [];
+        render();
+    }
+
+    async function send(p) {
+        const food = document.getElementById(p+'-food').value;
+        const cal = parseInt(document.getElementById(p+'-cal').value) || 0;
+        if(!food) return;
+        await _s.from('diet_logs').insert([{player_id:p, entry_date:today, food_name:food, calories:cal}]);
+        document.getElementById(p+'-food').value = '';
+        document.getElementById(p+'-cal').value = '';
+        load();
+    }
+
+    async function edit(id) {
+        const item = logs.find(l => l.id === id);
+        const nf = prompt("修改名字:", item.food_name);
+        const nc = prompt("修改热量:", item.calories);
+        if(nf !== null && nc !== null) {
+            await _s.from('diet_logs').update({food_name: nf, calories: parseInt(nc)}).eq('id', id);
+            load();
+        }
+    }
+
+    async function del(id) {
+        if(confirm("确定删除？")) {
+            await _s.from('diet_logs').delete().eq('id', id);
+            load();
+        }
+    }
+
+    function render() {
+        document.getElementById('today-str').innerText = today;
+        const tLogs = logs.filter(l => l.entry_date === today);
+        let n1 = 0, n2 = 0;
+
+        ['p1', 'p2'].forEach(p => {
+            const el = document.getElementById(p+'-list');
+            el.innerHTML = '';
+            tLogs.filter(l => l.player_id === p).forEach(l => {
+                n1 += (p==='p1'?l.calories:0); n2 += (p==='p2'?l.calories:0);
+                el.innerHTML += `<div class="record-item"><span>${l.food_name}(${l.calories})</span>
+                    <div class="actions"><span onclick="edit('${l.id}')">改</span><span onclick="del('${l.id}')">删</span></div></div>`;
+            });
+        });
+
+        document.getElementById('hp-p1').value = Math.max(0, 100 - (n1/2000*100));
+        document.getElementById('hp-p2').value = Math.max(0, 100 - (n2/2000*100));
+
+        // 胜场计算
+        let w1 = 0, w2 = 0;
+        const days = [...new Set(logs.map(l => l.entry_date))];
+        days.forEach(d => {
+            let d1 = 0, d2 = 0;
+            logs.filter(l => l.entry_date === d).forEach(l => {
+                if(l.player_id === 'p1') d1 += l.calories; else d2 += l.calories;
+            });
+            if(d1 < d2) w1++; else if(d2 < d1) w2++;
+        });
+        document.getElementById('win-p1').innerText = w1;
+        document.getElementById('win-p2').innerText = w2;
+    }
+
+    function toggle(p) {
+        document.getElementById('page-today').className = (p === 'today' ? '' : 'hidden');
+        document.getElementById('page-history').className = (p === 'history' ? '' : 'hidden');
+        if(p === 'history') {
+            const hist = document.getElementById('hist-list');
+            hist.innerHTML = '';
+            const dates = [...new Set(logs.map(l => l.entry_date))].sort((a,b)=>new Date(b)-new Date(a));
+            dates.forEach(d => {
+                const dayLogs = logs.filter(l => l.entry_date === d);
+                hist.innerHTML += `<div class="nes-container is-rounded" style="margin-bottom:10px; font-size:0.6rem;">
+                    <b>${d}</b><br>比格:${dayLogs.filter(l=>l.player_id==='p1').length}条 | 黄女士:${dayLogs.filter(l=>l.player_id==='p2').length}条
+                    <br><small>去首页切到对应日期(注:本演示版直接去首页改当天)</small></div>`;
+            });
+        }
+    }
+
+    // 实时监听云端变动
+    _s.channel('any').on('postgres_changes', {event:'*', schema:'public', table:'diet_logs'}, payload => load()).subscribe();
+    load();
+</script>
+</body>
+</html>
